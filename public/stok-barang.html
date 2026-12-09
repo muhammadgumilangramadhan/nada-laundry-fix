@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stok Barang - Nada Laundry</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js"></script>
+</head>
+<body data-page="stok-barang">
+<div class="app-container">
+    <aside class="sidebar"></aside>
+    <main class="main-content">
+        <header class="content-header"><h1>Stok Barang Harian</h1></header>
+        <div class="order-layout">
+            <section class="table-section">
+                <div class="toolbar"><h3>Ketersediaan Perlengkapan Kasir</h3><button class="btn-sm btn-green" id="btnTambah">+ Tambah Barang</button></div>
+                <div class="table-container"><table>
+                    <thead><tr><th>Nama Barang</th><th>Stok Tersisa</th><th>Status</th><th>Aksi</th></tr></thead>
+                    <tbody id="tbody-stok"><tr><td colspan="4" class="empty">Memuat data...</td></tr></tbody></table></div>
+            </section>
+            <section class="summary-card">
+                <h3>Daftar Belanja (Stok Menipis)</h3>
+                <ul class="shopping-list" id="list-belanja"></ul>
+                <p class="note-text">Barang dengan stok di bawah batas minimum otomatis masuk daftar belanja.</p>
+            </section>
+        </div>
+    </main>
+</div>
+<script>
+App.ready.then(() => {
+    const { api, esc, toast, form } = App;
+    const tb = document.getElementById('tbody-stok'), ul = document.getElementById('list-belanja');
+    let data = [];
+
+    async function muat() {
+        try {
+            data = await api('/stok-barang');
+            const tipis = data.filter(i => i.stok < i.batas_min);
+            tb.innerHTML = data.map(i => { const m = i.stok < i.batas_min; return `<tr>
+                <td><strong>${esc(i.nama_barang)}</strong><br><small class="muted">Min. ${i.batas_min} ${esc(i.satuan)}</small></td>
+                <td><span class="${m ? 'text-warning' : ''}" style="font-weight:bold">${i.stok} ${esc(i.satuan)}</span></td>
+                <td>${m ? '<span class="badge badge-warning">Stok Menipis</span>' : '<span class="badge badge-success">Aman</span>'}</td>
+                <td><button class="btn-sm btn-blue" data-id="${i.id}">Ubah Stok</button></td></tr>`; }).join('')
+                || '<tr><td colspan="4" class="empty">Belum ada barang.</td></tr>';
+            ul.innerHTML = tipis.length ? tipis.map(i => `<li><span>⚠️ <strong>${esc(i.nama_barang)}</strong></span>
+                <span>Sisa: <strong>${i.stok} ${esc(i.satuan)}</strong> (Butuh restock)</span></li>`).join('')
+                : '<li style="background:#d1fae5;border-color:#34d399;color:#065f46">✅ Semua stok perlengkapan dalam kondisi aman!</li>';
+        } catch (e) { tb.innerHTML = `<tr><td colspan="4" class="empty" style="color:#dc2626">${esc(e.message)}</td></tr>`; }
+    }
+    tb.addEventListener('click', async e => {
+        const b = e.target.closest('[data-id]'); if (!b) return;
+        const it = data.find(x => String(x.id) === b.dataset.id);
+        const v = await form('Ubah Stok: ' + it.nama_barang, [{ name: 'stok', label: `Jumlah stok terbaru (${it.satuan})`, type: 'number', value: it.stok, step: 'any', min: 0, required: true }]);
+        if (!v) return;
+        try { await api('/stok-barang/' + it.id, { method: 'PUT', body: { stok: v.stok } }); toast('Stok diperbarui', 'success'); muat(); }
+        catch (err) { toast(err.message, 'error'); }
+    });
+    document.getElementById('btnTambah').addEventListener('click', async () => {
+        const v = await form('Tambah Barang', [
+            { name: 'nama_barang', label: 'Nama Barang', required: true },
+            { name: 'stok', label: 'Stok Awal', type: 'number', value: 0, step: 'any', min: 0, required: true },
+            { name: 'satuan', label: 'Satuan', value: 'pcs', required: true },
+            { name: 'batas_min', label: 'Batas Minimum (peringatan)', type: 'number', value: 5, step: 'any', min: 0, required: true }]);
+        if (!v) return;
+        try { await api('/stok-barang', { method: 'POST', body: v }); toast('Barang ditambahkan', 'success'); muat(); }
+        catch (err) { toast(err.message, 'error'); }
+    });
+    muat();
+});
+</script>
+</body>
+</html>

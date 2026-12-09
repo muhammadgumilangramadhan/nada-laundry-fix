@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Nada Laundry</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js"></script>
+</head>
+<body data-page="dashboard">
+<div class="app-container">
+    <aside class="sidebar"></aside>
+    <main class="main-content">
+        <header class="content-header"><h1>Dashboard Kasir</h1></header>
+
+        <div class="progress-grid grid-5">
+            <div class="progress-card"><p>Order Hari Ini</p><h4 id="dOrder">0</h4></div>
+            <div class="progress-card"><p>Uang Masuk Hari Ini</p><h4 id="dUang">Rp 0</h4></div>
+            <div class="progress-card"><p>Sedang Diproses</p><h4 id="dProses">0 cucian</h4></div>
+            <div class="progress-card"><p>Siap Diambil</p><h4 id="dSiap">0 cucian</h4></div>
+            <div class="progress-card" style="background:#b45309"><p>Belum Dibayar</p><h4 id="dPiutang">Rp 0</h4><small id="dPiutangN"></small></div>
+        </div>
+
+        <section class="table-section">
+            <h2>📲 Antrean Notifikasi WhatsApp (Cucian Selesai)</h2>
+            <p class="muted" style="margin-bottom:15px;">Otomatis muncul saat status order diubah ke "Selesai". Setelah dikirim, antrean ditandai terkirim.</p>
+            <div class="table-container">
+                <table>
+                    <thead><tr><th>Nota</th><th>Pelanggan & WA</th><th>Layanan</th><th>Status</th><th>Aksi Notifikasi</th></tr></thead>
+                    <tbody id="tbodyWa"><tr><td colspan="5" class="empty">Memuat data...</td></tr></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+</div>
+<script>
+App.ready.then(() => {
+    const { api, esc, rp, waLink, toast } = App;
+    const tb = document.getElementById('tbodyWa');
+
+    async function muat() {
+        try {
+            const d = await api('/dashboard');
+            document.getElementById('dOrder').textContent = d.order_hari_ini;
+            document.getElementById('dUang').textContent = rp(d.pendapatan_hari_ini);
+            document.getElementById('dProses').textContent = d.diproses + ' cucian';
+            document.getElementById('dSiap').textContent = d.siap_diambil + ' cucian';
+            document.getElementById('dPiutang').textContent = rp(d.piutang_total);
+            document.getElementById('dPiutangN').textContent = d.piutang_jumlah + ' nota belum lunas';
+            tb.innerHTML = d.antrean_wa.length ? d.antrean_wa.map(o => {
+                const teks = `Halo ${o.nama_pelanggan}, cucian nota ${o.no_nota} di Nada Laundry sudah SELESAI dan siap diambil. Terima kasih!`;
+                return `<tr>
+                    <td><strong>${esc(o.no_nota)}</strong></td>
+                    <td>${esc(o.nama_pelanggan)}<br><small class="muted">${esc(o.wa_pelanggan)}</small></td>
+                    <td>${esc(o.nama_layanan)} (${o.berat} ${esc(o.satuan)})</td>
+                    <td>${o.notif_wa ? '<span class="badge badge-success">Terkirim ✓</span>' : '<span class="badge badge-warning">Belum dikirim</span>'}</td>
+                    <td><a href="${waLink(o.wa_pelanggan, teks)}" target="_blank" rel="noopener" data-nota="${esc(o.no_nota)}"
+                           class="btn-sm btn-green">📲 ${o.notif_wa ? 'Kirim Ulang' : 'Kirim WA'}</a></td></tr>`;
+            }).join('') : '<tr><td colspan="5" class="empty">Tidak ada antrean WA. Ubah status order jadi "Selesai" di Daftar Order.</td></tr>';
+        } catch (e) { tb.innerHTML = `<tr><td colspan="5" class="empty" style="color:#dc2626">Gagal memuat: ${esc(e.message)}</td></tr>`; }
+    }
+
+    tb.addEventListener('click', async e => {
+        const a = e.target.closest('a[data-nota]');
+        if (!a) return;
+        try { await api(`/orders/${encodeURIComponent(a.dataset.nota)}/notif`, { method: 'PUT' }); setTimeout(muat, 600); }
+        catch (err) { toast(err.message, 'error'); }
+    });
+    muat();
+});
+</script>
+</body>
+</html>

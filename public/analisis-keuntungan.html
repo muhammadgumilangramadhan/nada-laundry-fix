@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analisis Keuntungan - Nada Laundry</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js"></script>
+</head>
+<body data-page="analisis-keuntungan" data-owner="1">
+<div class="app-container">
+    <aside class="sidebar"></aside>
+    <main class="main-content">
+        <header class="content-header"><h1>Arsip & Analisis Keuntungan Bulanan</h1></header>
+
+        <section class="form-card" style="display:flex;align-items:center;gap:15px;margin-bottom:25px">
+            <label for="pilih-bulan" style="font-weight:bold;color:#1e3c72">📅 Pilih Bulan Laporan:</label>
+            <input type="month" id="pilih-bulan" class="search" style="font-weight:bold;color:#1e3c72">
+        </section>
+
+        <div class="progress-grid" style="margin-bottom:25px">
+            <div class="stat-card"><div class="stat-label">TOTAL PEMASUKAN</div><div class="stat-value text-green" id="det-pemasukan">Rp 0</div><div class="muted" id="det-berat"></div></div>
+            <div class="stat-card"><div class="stat-label">TOTAL PENGELUARAN</div><div class="stat-value text-red" id="det-pengeluaran">Rp 0</div><div class="muted" id="det-jml-exp"></div></div>
+            <div class="stat-card"><div class="stat-label">LABA BERSIH</div><div class="stat-value" id="det-laba">Rp 0</div><div id="det-badge" style="margin-top:5px"></div></div>
+        </div>
+
+        <div class="order-layout" style="grid-template-columns:1fr 1fr;margin-bottom:30px">
+            <section class="table-section">
+                <h3 style="color:#1e3c72;margin-bottom:10px">📥 Detail Order (Pemasukan)</h3>
+                <div class="table-container" style="max-height:300px;overflow-y:auto"><table>
+                    <thead><tr><th>Tgl</th><th>Nota</th><th>Layanan</th><th>Total</th></tr></thead><tbody id="tbody-det-order"></tbody></table></div>
+            </section>
+            <section class="table-section">
+                <h3 style="color:#dc2626;margin-bottom:10px">📤 Detail Pengeluaran</h3>
+                <div class="table-container" style="max-height:300px;overflow-y:auto"><table>
+                    <thead><tr><th>Tgl</th><th>Keterangan</th><th>Nominal</th></tr></thead><tbody id="tbody-det-exp"></tbody></table></div>
+            </section>
+        </div>
+
+        <section class="table-section">
+            <h3 style="margin-bottom:15px">Laporan Rekapitulasi Seluruh Bulan</h3>
+            <div class="table-container"><table>
+                <thead><tr><th>Bulan / Tahun</th><th>Total Berat</th><th>Pemasukan</th><th>Pengeluaran</th><th>Laba Bersih</th><th>Belum Dibayar</th><th>Status</th></tr></thead>
+                <tbody id="tbody-rekap"></tbody></table></div>
+        </section>
+
+        <section class="form-card" style="background:#eff6ff;border-left:4px solid #3b82f6;margin-top:30px">
+            <h3 style="color:#1e3c72">🛡️ Keamanan Data (Backup & Restore)</h3>
+            <p style="color:#4b5563;font-size:.95rem;margin-bottom:15px">Backup mencakup SELURUH data (order, pelanggan, pengaturan, absensi, kas, stok, dll). Simpan file di Google Drive/flashdisk secara berkala.</p>
+            <div style="display:flex;gap:12px;flex-wrap:wrap">
+                <button class="btn-sm btn-primary" id="btnBackup" style="padding:10px 18px">📥 Unduh Backup (.json)</button>
+                <label class="btn-sm btn-green" style="padding:10px 18px">📤 Pulihkan Data (Restore)
+                    <input type="file" id="file-restore" accept=".json" style="display:none"></label>
+                <button class="btn-sm btn-orange" id="btnCsv" style="padding:10px 18px">📊 Download Laporan CSV (Excel)</button>
+                <button class="btn-sm" id="btnBackupSekarang" style="padding:10px 18px">⏱️ Cadangkan Sekarang</button>
+            </div>
+            <h4 style="margin:20px 0 8px;color:#1e3c72">Cadangan Otomatis (tiap jam, disimpan 30 hari di folder <code>backups</code>)</h4>
+            <div id="daftar-backup" class="muted">Memuat...</div>
+        </section>
+    </main>
+</div>
+<script>
+App.ready.then(async () => {
+    const { api, esc, rp, today, toast, BASE } = App;
+    const $ = id => document.getElementById(id);
+    const NAMA_BLN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    let orders = [], semuaOrder = [], exps = [];
+    $('pilih-bulan').value = today().slice(0, 7);
+
+    async function muatSemua() {
+        try { [semuaOrder, exps] = await Promise.all([api('/orders'), api('/pengeluaran')]); orders = semuaOrder.filter(o => o.status !== 'Batal'); detail(); rekap(); muatBackup(); }
+        catch (e) { toast(e.message, 'error'); }
+    }
+
+    function detail() {
+        const b = $('pilih-bulan').value; if (!b) return;
+        const ob = orders.filter(o => (o.tanggal_masuk || '').startsWith(b)).sort((x, y) => x.tanggal_masuk.localeCompare(y.tanggal_masuk));
+        const eb = exps.filter(e => (e.tanggal || '').startsWith(b)).sort((x, y) => x.tanggal.localeCompare(y.tanggal));
+        const masuk = ob.reduce((s, o) => s + (o.total_bayar || 0), 0), berat = ob.reduce((s, o) => s + (o.berat || 0), 0);
+        const keluar = eb.reduce((s, e) => s + (e.nominal || 0), 0), laba = masuk - keluar;
+        $('det-pemasukan').textContent = rp(masuk);
+        const piu = ob.reduce((s, o) => s + (o.sisa || 0), 0);
+        $('det-berat').textContent = `${berat.toFixed(1)} kg/unit (${ob.length} order)` + (piu ? ` · belum dibayar ${rp(piu)}` : '');
+        $('det-pengeluaran').textContent = rp(keluar);
+        $('det-jml-exp').textContent = `${eb.length} transaksi`;
+        $('det-laba').textContent = rp(laba);
+        $('det-laba').className = 'stat-value ' + (laba > 0 ? 'text-green' : laba < 0 ? 'text-red' : '');
+        $('det-badge').innerHTML = laba > 0 ? '<span class="badge badge-success">PROFIT SURPLUS</span>' : laba < 0 ? '<span class="badge badge-danger">DEFISIT / RUGI</span>' : '<span class="badge badge-secondary">SEIMBANG / KOSONG</span>';
+        $('tbody-det-order').innerHTML = ob.length ? ob.map(o => `<tr><td>${o.tanggal_masuk.slice(8, 10)}</td><td><strong>${esc(o.no_nota)}</strong></td>
+            <td>${esc(o.nama_layanan)} (${o.berat}${esc(o.satuan || 'kg')})</td><td class="text-green">${rp(o.total_bayar)}</td></tr>`).join('')
+            : '<tr><td colspan="4" class="empty">Tidak ada order di bulan ini.</td></tr>';
+        $('tbody-det-exp').innerHTML = eb.length ? eb.map(e => `<tr><td>${e.tanggal.slice(8, 10)}</td><td>${esc(e.keterangan)}</td><td class="text-red">${rp(e.nominal)}</td></tr>`).join('')
+            : '<tr><td colspan="3" class="empty">Tidak ada pengeluaran di bulan ini.</td></tr>';
+    }
+
+    function rekap() {
+        const r = {};
+        const ambil = k => r[k] || (r[k] = { masuk: 0, berat: 0, keluar: 0, piutang: 0 });
+        orders.forEach(o => { if (o.tanggal_masuk) { const x = ambil(o.tanggal_masuk.slice(0, 7)); x.masuk += o.total_bayar || 0; x.berat += o.berat || 0; x.piutang += o.sisa || 0; } });
+        exps.forEach(e => { if (e.tanggal) ambil(e.tanggal.slice(0, 7)).keluar += e.nominal || 0; });
+        const keys = Object.keys(r).sort().reverse();
+        $('tbody-rekap').innerHTML = keys.length ? keys.map(k => {
+            const x = r[k], laba = x.masuk - x.keluar, ok = laba >= 0;
+            return `<tr><td class="text-bold">${NAMA_BLN[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}</td><td><strong>${x.berat.toFixed(1)}</strong></td>
+                <td class="text-green">${rp(x.masuk)}</td><td class="text-red">${rp(x.keluar)}</td>
+                <td class="${ok ? 'text-green' : 'text-red'}" style="font-weight:bold">${rp(laba)}</td>
+                <td class="${x.piutang ? 'text-red' : ''}">${rp(x.piutang)}</td>
+                <td><span class="badge ${ok ? 'badge-success' : 'badge-danger'}">${ok ? 'PROFIT' : 'DEFISIT'}</span></td></tr>`;
+        }).join('') : '<tr><td colspan="7" class="empty">Belum ada data transaksi.</td></tr>';
+    }
+
+    function unduh(nama, isi, tipe) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([isi], { type: tipe }));
+        a.download = nama; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+
+    $('btnBackup').addEventListener('click', async () => {
+        try { const d = await api('/backup'); unduh(`Backup_NadaLaundry_${today()}.json`, JSON.stringify(d, null, 2), 'application/json'); toast('Backup berhasil diunduh!', 'success'); }
+        catch (e) { toast(e.message, 'error'); }
+    });
+
+    $('file-restore').addEventListener('change', async ev => {
+        const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+        if (!confirm('PERINGATAN: Restore akan MENGGANTI data yang ada dengan isi file backup. Lanjutkan?')) return;
+        try {
+            const json = JSON.parse(await f.text());
+            const r = await api('/restore', { method: 'POST', body: json });
+            toast(r.message, 'success'); muatSemua();
+        } catch (e) { toast(e instanceof SyntaxError ? 'File bukan JSON yang valid.' : e.message, 'error'); }
+    });
+
+    $('btnCsv').addEventListener('click', () => {
+        if (!semuaOrder.length) return toast('Belum ada data!', 'error');
+        const q = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+        const baris = [['No Nota', 'Pelanggan', 'Layanan', 'Jumlah', 'Satuan', 'Parfum', 'Diskon %', 'Total Bayar', 'Dibayar', 'Sisa', 'Status Bayar', 'Tanggal Masuk', 'Status', 'Kasir']];
+        semuaOrder.forEach(o => baris.push([o.no_nota, o.nama_pelanggan, o.nama_layanan, o.berat, o.satuan, o.parfum, o.diskon_persen, o.total_bayar, o.dibayar, o.sisa, o.status_bayar, o.tanggal_masuk, o.status, o.kasir]));
+        unduh(`Laporan_Order_${today()}.csv`, '\uFEFF' + baris.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv;charset=utf-8');
+    });
+
+    async function muatBackup() {
+        try {
+            const d = await api('/backup/otomatis');
+            $('daftar-backup').innerHTML = d.length ? d.slice(0, 10).map(f => `<div style="display:flex;gap:10px;align-items:center;margin-bottom:6px">
+                <span>📄 ${esc(f.nama)} <small>(${Math.round(f.ukuran / 1024)} KB)</small></span>
+                <button class="btn-sm" data-file="${esc(f.nama)}">Unduh</button></div>`).join('') : 'Belum ada cadangan otomatis.';
+        } catch (e) { $('daftar-backup').textContent = e.message; }
+    }
+    $('daftar-backup').addEventListener('click', async e => {
+        const b = e.target.closest('[data-file]'); if (!b) return;
+        try { const d = await api('/backup/otomatis/' + encodeURIComponent(b.dataset.file)); unduh(b.dataset.file, JSON.stringify(d, null, 2), 'application/json'); }
+        catch (err) { toast(err.message, 'error'); }
+    });
+    $('btnBackupSekarang').addEventListener('click', async () => {
+        try { const r = await api('/backup/sekarang', { method: 'POST' }); toast(r.message, 'success'); muatBackup(); }
+        catch (e) { toast(e.message, 'error'); }
+    });
+    $('pilih-bulan').addEventListener('change', detail);
+    muatSemua();
+});
+</script>
+</body>
+</html>

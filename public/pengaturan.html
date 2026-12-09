@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pengaturan - Nada Laundry</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js"></script>
+</head>
+<body data-page="pengaturan" data-owner="1">
+<div class="app-container">
+    <aside class="sidebar"></aside>
+    <main class="main-content">
+        <header class="content-header"><h1>Pengaturan Layanan, Parfum, Karyawan & Keamanan</h1></header>
+        <div class="order-layout">
+            <section class="form-card">
+                <h3>Daftar Layanan Cucian</h3>
+                <div class="table-container" style="margin-bottom:20px"><table>
+                    <thead><tr><th>Nama Layanan</th><th>Harga</th><th>Satuan</th><th>Aksi</th></tr></thead>
+                    <tbody id="tb-layanan"></tbody></table></div>
+                <h4 style="margin-bottom:10px">Tambah Layanan Baru</h4>
+                <div class="input-group"><label>Nama Layanan</label><input type="text" id="l-nama" placeholder="Contoh: Cuci Karpet"></div>
+                <div class="input-group"><label>Harga (Rp)</label><input type="number" id="l-harga" min="0" placeholder="15000"></div>
+                <div class="input-group"><label>Satuan Hitung</label>
+                    <select id="l-satuan"><option value="kg">Kilogram (kg)</option><option value="pasang">Pasang</option><option value="pcs">Pcs / Satuan</option><option value="meter">Meter</option></select></div>
+                <button class="btn-save" id="btnLayanan">+ Tambahkan Layanan</button>
+            </section>
+            <section class="form-card">
+                <h3>Daftar Varian Parfum</h3>
+                <div class="table-container" style="margin-bottom:20px"><table>
+                    <thead><tr><th>Nama Parfum</th><th>Biaya Tambahan</th><th>Aksi</th></tr></thead>
+                    <tbody id="tb-parfum"></tbody></table></div>
+                <h4 style="margin-bottom:10px">Tambah Varian Parfum</h4>
+                <div class="input-group"><label>Nama Parfum</label><input type="text" id="p-nama" placeholder="Contoh: Baccarat"></div>
+                <div class="input-group"><label>Biaya Tambahan (Rp)</label><input type="number" id="p-biaya" min="0" placeholder="0 jika gratis"></div>
+                <button class="btn-save" id="btnParfum">+ Tambahkan Parfum</button>
+            </section>
+        </div>
+
+        <section class="form-card" style="margin-top:20px">
+            <h3>Manajemen Karyawan & PIN Login</h3>
+            <p class="muted" style="margin-bottom:20px">Karyawan baru otomatis mendapat PIN default <b>1234</b>. PIN disimpan terenkripsi (tidak bisa dilihat), gunakan tombol "Ubah PIN" untuk menggantinya.</p>
+            <div style="display:grid;grid-template-columns:2fr 1fr auto;gap:15px;margin-bottom:25px;align-items:flex-end">
+                <div class="input-group" style="margin:0"><label>Nama Karyawan</label><input type="text" id="k-nama" placeholder="Contoh: Dewi"></div>
+                <div class="input-group" style="margin:0"><label>Shift Default</label>
+                    <select id="k-shift"><option>Pagi</option><option>Siang</option><option>Malam</option></select></div>
+                <button class="btn-save" style="height:42px;width:auto" id="btnKaryawan">+ Tambah Karyawan</button>
+            </div>
+            <div class="table-container"><table>
+                <thead><tr><th>ID</th><th>Nama</th><th>Shift</th><th>Status</th><th>Aksi</th></tr></thead>
+                <tbody id="tb-karyawan"></tbody></table></div>
+        </section>
+
+        <section class="form-card" style="margin-top:20px">
+            <h3>Keamanan Owner</h3>
+            <p class="muted" style="margin-bottom:15px">PIN Owner awal adalah <b>000000</b>. Segera ganti agar menu Owner aman.</p>
+            <button class="btn-sm btn-primary" id="btnPinOwner" style="padding:10px 18px">🔑 Ubah PIN Owner</button>
+        </section>
+    </main>
+</div>
+<script>
+App.ready.then(() => {
+    const { api, esc, rp, toast, form } = App;
+    const $ = id => document.getElementById(id);
+    const err = e => toast(e.message, 'error');
+    let layanan = [];
+
+    async function muatLayanan() {
+        try {
+            layanan = await api('/layanan');
+            $('tb-layanan').innerHTML = layanan.map(l => `<tr><td>${esc(l.nama)}</td><td>${rp(l.harga)}</td><td>${esc(l.satuan || 'kg')}</td>
+                <td><button class="btn-sm btn-blue" data-edit="${esc(l.id)}">Edit</button>
+                <button class="btn-sm btn-red" data-del="${esc(l.id)}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="4" class="empty">Belum ada layanan.</td></tr>';
+        } catch (e) { err(e); }
+    }
+    async function muatParfum() {
+        try {
+            const d = await api('/parfum');
+            $('tb-parfum').innerHTML = d.map(p => `<tr><td>${esc(p.nama)}</td><td>${rp(p.biaya)}</td>
+                <td><button class="btn-sm btn-red" data-del="${esc(p.id)}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="3" class="empty">Belum ada parfum.</td></tr>';
+        } catch (e) { err(e); }
+    }
+    async function muatKaryawan() {
+        try {
+            const d = await api('/karyawan');
+            $('tb-karyawan').innerHTML = d.map(k => `<tr><td><strong>${esc(k.karyawanid)}</strong></td><td>${esc(k.nama)}</td><td>${esc(k.shift)}</td>
+                <td><span class="badge badge-success">${esc(k.status)}</span></td>
+                <td><button class="btn-sm btn-blue" data-pin="${k.id}" data-nama="${esc(k.nama)}">Ubah PIN</button>
+                <button class="btn-sm btn-red" data-resign="${k.id}" data-nama="${esc(k.nama)}">Resign</button></td></tr>`).join('');
+        } catch (e) { err(e); }
+    }
+
+    $('tb-layanan').addEventListener('click', async e => {
+        const ed = e.target.closest('[data-edit]'), del = e.target.closest('[data-del]');
+        try {
+            if (ed) {
+                const l = layanan.find(x => x.id === ed.dataset.edit);
+                const v = await form('Edit Layanan', [{ name: 'nama', label: 'Nama Layanan', value: l.nama, required: true },
+                    { name: 'harga', label: 'Harga (Rp)', type: 'number', value: l.harga, min: 0, required: true }]);
+                if (v) { await api('/layanan/' + encodeURIComponent(l.id), { method: 'PUT', body: v }); toast('Layanan diperbarui', 'success'); muatLayanan(); }
+            } else if (del && confirm('Hapus layanan ini? (Order lama tetap aman)')) {
+                await api('/layanan/' + encodeURIComponent(del.dataset.del), { method: 'DELETE' }); muatLayanan();
+            }
+        } catch (x) { err(x); }
+    });
+    $('tb-parfum').addEventListener('click', async e => {
+        const del = e.target.closest('[data-del]');
+        if (del && confirm('Hapus parfum ini?')) { try { await api('/parfum/' + encodeURIComponent(del.dataset.del), { method: 'DELETE' }); muatParfum(); } catch (x) { err(x); } }
+    });
+    $('tb-karyawan').addEventListener('click', async e => {
+        const p = e.target.closest('[data-pin]'), r = e.target.closest('[data-resign]');
+        try {
+            if (p) {
+                const v = await form('Ubah PIN: ' + p.dataset.nama, [{ name: 'pin', label: 'PIN baru (minimal 4 angka)', type: 'password', required: true }]);
+                if (v) { const d = await api(`/karyawan/${p.dataset.pin}/pin`, { method: 'PUT', body: v }); toast(d.message, 'success'); }
+            } else if (r && confirm(`Tandai ${r.dataset.nama} resign?`)) {
+                await api('/karyawan/' + r.dataset.resign, { method: 'DELETE' }); toast('Karyawan ditandai resign', 'success'); muatKaryawan();
+            }
+        } catch (x) { err(x); }
+    });
+
+    $('btnLayanan').addEventListener('click', async () => {
+        if (!$('l-nama').value.trim() || $('l-harga').value === '') return toast('Isi nama dan harga!', 'error');
+        try {
+            await api('/layanan', { method: 'POST', body: { nama: $('l-nama').value, harga: $('l-harga').value, satuan: $('l-satuan').value } });
+            $('l-nama').value = ''; $('l-harga').value = ''; toast('Layanan ditambahkan', 'success'); muatLayanan();
+        } catch (x) { err(x); }
+    });
+    $('btnParfum').addEventListener('click', async () => {
+        if (!$('p-nama').value.trim() || $('p-biaya').value === '') return toast('Isi nama dan biaya!', 'error');
+        try {
+            await api('/parfum', { method: 'POST', body: { nama: $('p-nama').value, biaya: $('p-biaya').value } });
+            $('p-nama').value = ''; $('p-biaya').value = ''; toast('Parfum ditambahkan', 'success'); muatParfum();
+        } catch (x) { err(x); }
+    });
+    $('btnKaryawan').addEventListener('click', async () => {
+        if (!$('k-nama').value.trim()) return toast('Nama karyawan wajib diisi!', 'error');
+        try {
+            const d = await api('/karyawan', { method: 'POST', body: { nama: $('k-nama').value, shift: $('k-shift').value } });
+            $('k-nama').value = ''; toast(d.message, 'success'); muatKaryawan();
+        } catch (x) { err(x); }
+    });
+    $('btnPinOwner').addEventListener('click', async () => {
+        const v = await form('Ubah PIN Owner', [
+            { name: 'pin_lama', label: 'PIN Owner saat ini', type: 'password', required: true },
+            { name: 'pin_baru', label: 'PIN Owner baru (minimal 4 angka)', type: 'password', required: true }]);
+        if (!v) return;
+        try { const d = await api('/owner/pin', { method: 'PUT', body: v }); toast(d.message, 'success'); } catch (x) { err(x); }
+    });
+
+    muatLayanan(); muatParfum(); muatKaryawan();
+});
+</script>
+</body>
+</html>

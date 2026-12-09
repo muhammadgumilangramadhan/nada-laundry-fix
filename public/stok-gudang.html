@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stok Gudang - Nada Laundry</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js"></script>
+</head>
+<body data-page="stok-gudang">
+<div class="app-container">
+    <aside class="sidebar"></aside>
+    <main class="main-content">
+        <header class="content-header"><h1>Inventaris & Aset Gudang</h1></header>
+        <section class="table-section">
+            <div class="toolbar"><h3>Daftar Mesin & Peralatan Utama</h3><button class="btn-sm btn-green" id="btnTambah">+ Tambah Aset</button></div>
+            <div class="table-container"><table>
+                <thead><tr><th>Kode Aset</th><th>Nama Peralatan</th><th>Jumlah</th><th>Kondisi</th><th>Ubah Kondisi</th></tr></thead>
+                <tbody id="tbody-gudang"><tr><td colspan="5" class="empty">Memuat data...</td></tr></tbody></table></div>
+            <p class="helper-text">Klik tombol kondisi untuk mengubah status mesin (Normal ➔ Servis ➔ Rusak).</p>
+        </section>
+    </main>
+</div>
+<script>
+App.ready.then(() => {
+    const { api, esc, toast, form } = App;
+    const tb = document.getElementById('tbody-gudang');
+    const BADGE = { Normal: 'badge-success', Servis: 'badge-warning', Rusak: 'badge-danger' };
+    const NEXT = { Normal: 'Servis', Servis: 'Rusak', Rusak: 'Normal' };
+
+    async function muat() {
+        try {
+            const data = await api('/stok-gudang');
+            tb.innerHTML = data.map(a => `<tr><td><strong>${esc(a.kode_aset)}</strong></td><td>${esc(a.nama_peralatan)}</td><td>${a.jumlah} Unit</td>
+                <td><span class="badge ${BADGE[a.kondisi] || 'badge-secondary'}">${esc(a.kondisi)}</span></td>
+                <td><button class="btn-sm btn-blue" data-id="${a.id}" data-k="${esc(a.kondisi)}">🔄 Ubah Kondisi</button></td></tr>`).join('')
+                || '<tr><td colspan="5" class="empty">Belum ada aset.</td></tr>';
+        } catch (e) { tb.innerHTML = `<tr><td colspan="5" class="empty" style="color:#dc2626">${esc(e.message)}</td></tr>`; }
+    }
+    tb.addEventListener('click', async e => {
+        const b = e.target.closest('[data-id]'); if (!b) return;
+        try { await api(`/stok-gudang/${b.dataset.id}/kondisi`, { method: 'PUT', body: { kondisi: NEXT[b.dataset.k] || 'Normal' } }); muat(); }
+        catch (err) { toast(err.message, 'error'); }
+    });
+    document.getElementById('btnTambah').addEventListener('click', async () => {
+        const v = await form('Tambah Aset', [
+            { name: 'kode_aset', label: 'Kode Aset', placeholder: 'MSN-02', required: true },
+            { name: 'nama_peralatan', label: 'Nama Peralatan', required: true },
+            { name: 'jumlah', label: 'Jumlah (unit)', type: 'number', value: 1, min: 0, required: true }]);
+        if (!v) return;
+        try { await api('/stok-gudang', { method: 'POST', body: v }); toast('Aset ditambahkan', 'success'); muat(); }
+        catch (err) { toast(err.message, 'error'); }
+    });
+    muat();
+});
+</script>
+</body>
+</html>

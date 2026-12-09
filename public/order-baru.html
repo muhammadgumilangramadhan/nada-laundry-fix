@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Order Baru - Nada Laundry</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js"></script>
+</head>
+<body data-page="order-baru">
+<div class="app-container">
+    <aside class="sidebar"></aside>
+    <main class="main-content">
+        <header class="content-header"><h1 id="judul">Input Order Cucian Baru</h1></header>
+        <div class="order-layout">
+            <div class="form-card">
+                <h3>Data Cucian Pelanggan</h3>
+                <div class="input-group"><label>Pilih Pelanggan</label>
+                    <select id="pilihPelanggan"><option value="">Memuat pelanggan...</option></select></div>
+
+                <div class="input-group"><label>Layanan (bisa lebih dari satu dalam satu nota)</label>
+                    <div id="itemList"></div>
+                    <button type="button" class="btn-sm btn-blue" id="btnTambahItem">+ Tambah Layanan</button></div>
+
+                <div class="input-group"><label>Pilihan Parfum</label>
+                    <select id="pilihParfum"><option value="">Memuat parfum...</option></select></div>
+                <div class="input-group"><label>Diskon (%)</label>
+                    <input type="number" id="inputDiskon" value="0" min="0" max="100"></div>
+                <div class="form-row">
+                    <div class="input-group"><label>Tanggal Masuk</label><input type="date" id="inputTglMasuk"></div>
+                    <div class="input-group"><label>Estimasi Selesai</label><input type="date" id="inputEstimasi"></div>
+                </div>
+                <div class="input-group full-width"><label>Request Tambahan / Catatan</label>
+                    <textarea id="inputCatatan" rows="3" placeholder="Contoh: Jangan disetrika terlalu panas..."></textarea></div>
+            </div>
+
+            <div class="summary-card">
+                <h3>Ringkasan Biaya</h3>
+                <div class="summary-details">
+                    <div id="sumItems"></div>
+                    <div class="summary-row"><span>Parfum:</span><span id="sumParfum">-</span></div>
+                    <div class="summary-row"><span>Diskon:</span><span id="sumDiskon">0%</span></div>
+                    <div class="summary-row"><span>Estimasi Selesai:</span><span id="sumEstimasi">-</span></div>
+                    <div class="summary-total"><span>TOTAL BAYAR</span><h2 id="sumTotal">Rp 0</h2></div>
+
+                    <div class="pay-box" id="payBox">
+                        <strong>Pembayaran</strong>
+                        <div style="margin-top:8px">
+                            <label class="opt"><input type="radio" name="mode" value="lunas" checked> Lunas sekarang</label>
+                            <label class="opt"><input type="radio" name="mode" value="dp"> DP / bayar sebagian</label>
+                            <label class="opt"><input type="radio" name="mode" value="nanti"> Bayar nanti (saat ambil)</label>
+                        </div>
+                        <input type="number" id="inputBayar" min="0" placeholder="Jumlah dibayar (Rp)" disabled>
+                        <select id="pilihMetode"><option>Tunai</option><option>Transfer</option><option>QRIS</option></select>
+                        <div class="summary-row"><span>Sisa tagihan:</span><strong id="sumSisa">Rp 0</strong></div>
+                    </div>
+                </div>
+                <button id="btnSimpanOrder" class="btn-save">Simpan & Cetak Struk</button>
+                <p class="note-text">Total final dihitung ulang oleh server dari harga master.</p>
+            </div>
+        </div>
+    </main>
+</div>
+<script>
+App.ready.then(async () => {
+    const { api, esc, rp, today, fmtTgl, toast, form } = App;
+    const $ = id => document.getElementById(id);
+    const editNota = new URLSearchParams(location.search).get('edit');
+    let layanan = [], parfum = [], items = [{ id_layanan: '', jumlah: 1 }], lama = null;
+
+    $('inputTglMasuk').value = today();
+    $('inputEstimasi').value = today();
+
+    function isiPelanggan(pilih) {
+        return api('/pelanggan').then(data => {
+            $('pilihPelanggan').innerHTML = '<option value="">-- Pilih Pelanggan --</option><option value="BARU">+ Tambah Pelanggan Baru</option>' +
+                data.map(p => `<option value="${esc(p.id)}">${esc(p.nama)} (${esc(p.wa)})</option>`).join('');
+            if (pilih) $('pilihPelanggan').value = pilih;
+        });
+    }
+    try {
+        [layanan, parfum] = await Promise.all([api('/layanan'), api('/parfum')]);
+        await isiPelanggan();
+        if (editNota) lama = await api('/orders/' + encodeURIComponent(editNota));
+    } catch (e) { return toast(e.message, 'error'); }
+
+    // Layanan yang sudah dihapus dari master tetap muncul saat edit nota lama
+    const daftarLayanan = () => {
+        const x = [...layanan];
+        if (lama) lama.items.forEach(i => { if (!x.some(l => l.id === i.id_layanan)) x.push({ id: i.id_layanan, nama: i.nama_layanan, harga: i.harga_snapshot, satuan: i.satuan }); });
+        return x;
+    };
+    // Saat edit: harga item lama dipertahankan (sama seperti server)
+    const hargaItem = it => {
+        const l = lama && lama.items.find(x => x.id_layanan === it.id_layanan);
+        if (l) return { harga: l.harga_snapshot, satuan: l.satuan, nama: l.nama_layanan };
+        const m = layanan.find(x => x.id === it.id_layanan);
+        return m ? { harga: m.harga, satuan: m.satuan || 'kg', nama: m.nama } : { harga: 0, satuan: 'kg', nama: '-' };
+    };
+
+    function renderItems() {
+        const opts = daftarLayanan();
+        $('itemList').innerHTML = items.map((it, i) => `<div class="item-row">
+            <select data-i="${i}" data-f="id_layanan"><option value="">-- Pilih Layanan --</option>${opts.map(l =>
+                `<option value="${esc(l.id)}" ${l.id === it.id_layanan ? 'selected' : ''}>${esc(l.nama)} - ${rp(hargaItem({ id_layanan: l.id }).harga)}/${esc(l.satuan || 'kg')}</option>`).join('')}</select>
+            <input type="number" data-i="${i}" data-f="jumlah" value="${it.jumlah}" min="0.1" step="0.1" title="Jumlah (${esc(hargaItem(it).satuan)})">
+            <button type="button" class="btn-sm btn-red" data-del="${i}" ${items.length === 1 ? 'disabled' : ''}>✕</button></div>`).join('');
+    }
+    $('itemList').addEventListener('input', e => {
+        const f = e.target.dataset.f; if (!f) return;
+        items[+e.target.dataset.i][f] = f === 'jumlah' ? e.target.value : e.target.value;
+        if (f === 'id_layanan') renderItems();
+        hitung();
+    });
+    $('itemList').addEventListener('click', e => {
+        const b = e.target.closest('[data-del]'); if (!b) return;
+        items.splice(+b.dataset.del, 1); renderItems(); hitung();
+    });
+    $('btnTambahItem').addEventListener('click', () => { items.push({ id_layanan: '', jumlah: 1 }); renderItems(); hitung(); });
+
+    $('pilihParfum').innerHTML = (lama ? `<option value="__keep__">(Tetap) ${esc(lama.parfum)}</option>` : '') +
+        '<option value="">Tanpa Parfum</option>' + parfum.map(p => `<option value="${esc(p.id)}">${esc(p.nama)} (+${rp(p.biaya)})</option>`).join('');
+
+    $('pilihPelanggan').addEventListener('change', async e => {
+        if (e.target.value !== 'BARU') return;
+        const v = await form('Pelanggan Baru', [
+            { name: 'nama', label: 'Nama Pelanggan', required: true },
+            { name: 'wa', label: 'Nomor WhatsApp', type: 'tel', value: '08', required: true }]);
+        if (!v) { e.target.value = ''; return; }
+        try { const r = await api('/pelanggan', { method: 'POST', body: v }); await isiPelanggan(r.id); toast('Pelanggan ditambahkan', 'success'); }
+        catch (err) { toast(err.message, 'error'); e.target.value = ''; }
+    });
+
+    let total = 0;
+    const mode = () => document.querySelector('input[name=mode]:checked').value;
+    function hitung() {
+        const diskon = Math.min(100, Math.max(0, parseFloat($('inputDiskon').value) || 0));
+        let sub = 0, baris = '';
+        items.forEach(it => {
+            const h = hargaItem(it), j = parseFloat(it.jumlah) || 0, s = it.id_layanan ? Math.round(h.harga * j) : 0;
+            sub += s;
+            if (it.id_layanan) baris += `<div class="summary-row"><span>${esc(h.nama)} (${j} ${esc(h.satuan)})</span><span>${rp(s)}</span></div>`;
+        });
+        $('sumItems').innerHTML = baris || '<div class="summary-row"><span class="muted">Belum ada layanan dipilih</span></div>';
+        const v = $('pilihParfum').value;
+        const prf = v === '__keep__' ? { nama: lama.parfum, biaya: lama.biaya_parfum_snapshot } : parfum.find(p => p.id === v);
+        total = Math.round(Math.max(0, (sub + (prf ? prf.biaya : 0)) * (1 - diskon / 100)));
+        $('sumParfum').textContent = prf ? `${prf.nama} (+${rp(prf.biaya)})` : '-';
+        $('sumDiskon').textContent = diskon + '%';
+        $('sumEstimasi').textContent = fmtTgl($('inputEstimasi').value);
+        $('sumTotal').textContent = rp(total);
+        let bayar = 0;
+        if (mode() === 'lunas') { bayar = total; $('inputBayar').value = total; }
+        else if (mode() === 'nanti') { $('inputBayar').value = ''; }
+        else bayar = Math.min(total, parseFloat($('inputBayar').value) || 0);
+        $('inputBayar').disabled = mode() !== 'dp';
+        $('sumSisa').textContent = rp(Math.max(0, total - bayar));
+        return { diskon, bayar };
+    }
+    ['inputDiskon', 'pilihParfum', 'inputTglMasuk', 'inputEstimasi', 'inputBayar'].forEach(id => {
+        $(id).addEventListener('input', hitung); $(id).addEventListener('change', hitung);
+    });
+    document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => { if (mode() === 'dp') $('inputBayar').focus(); hitung(); }));
+    $('inputTglMasuk').addEventListener('change', () => { if ($('inputEstimasi').value < $('inputTglMasuk').value) $('inputEstimasi').value = $('inputTglMasuk').value; hitung(); });
+
+    // Mode edit: isi form dari nota lama
+    if (lama) {
+        if (['Diambil', 'Batal'].includes(lama.status)) { toast(`Order berstatus "${lama.status}" tidak bisa diedit.`, 'error'); $('btnSimpanOrder').disabled = true; }
+        $('judul').textContent = 'Edit Order ' + lama.no_nota;
+        $('pilihPelanggan').value = lama.id_pelanggan; $('pilihPelanggan').disabled = true;
+        items = lama.items.map(i => ({ id_layanan: i.id_layanan, jumlah: i.jumlah }));
+        $('pilihParfum').value = '__keep__';
+        $('inputDiskon').value = lama.diskon_persen;
+        $('inputTglMasuk').value = lama.tanggal_masuk; $('inputTglMasuk').disabled = true;
+        $('inputEstimasi').value = lama.estimasi_selesai;
+        $('inputCatatan').value = lama.catatan === '-' ? '' : lama.catatan;
+        $('payBox').style.display = 'none';
+        $('payBox').insertAdjacentHTML('afterend', `<div class="pay-box"><strong>Pembayaran</strong><div class="summary-row" style="margin-top:8px"><span>Sudah dibayar:</span><strong>${rp(lama.dibayar)}</strong></div>
+            <p class="muted">Pembayaran tambahan dicatat dari menu Daftar Order ➔ tombol Bayar.</p></div>`);
+        $('btnSimpanOrder').textContent = 'Simpan Perubahan';
+    }
+    renderItems(); hitung();
+
+    $('btnSimpanOrder').addEventListener('click', async () => {
+        const plg = $('pilihPelanggan').value;
+        if (!plg || plg === 'BARU') return toast('Pilih pelanggan dulu!', 'error');
+        const valid = items.filter(i => i.id_layanan);
+        if (!valid.length) return toast('Pilih minimal 1 layanan!', 'error');
+        if (valid.some(i => !(parseFloat(i.jumlah) > 0))) return toast('Jumlah setiap layanan harus lebih dari 0!', 'error');
+        if ($('inputEstimasi').value < $('inputTglMasuk').value) return toast('Estimasi selesai tidak boleh sebelum tanggal masuk!', 'error');
+        const h = hitung();
+        if (!lama && mode() === 'dp' && !(h.bayar > 0)) return toast('Isi jumlah DP, atau pilih "Bayar nanti".', 'error');
+        if (!lama && h.bayar > total) return toast('Pembayaran melebihi total!', 'error');
+
+        const body = { items: valid.map(i => ({ id_layanan: i.id_layanan, jumlah: parseFloat(i.jumlah) })),
+            id_parfum: $('pilihParfum').value, diskon_persen: h.diskon, estimasi_selesai: $('inputEstimasi').value,
+            catatan: $('inputCatatan').value.trim() || '-' };
+        if (!lama) Object.assign(body, { id_pelanggan: plg, tanggal_masuk: $('inputTglMasuk').value, bayar: { jumlah: h.bayar, metode: $('pilihMetode').value } });
+
+        const btn = $('btnSimpanOrder'); const label = btn.textContent; btn.disabled = true; btn.textContent = 'Menyimpan...';
+        try {
+            const r = lama ? await api('/orders/' + encodeURIComponent(lama.no_nota), { method: 'PUT', body })
+                           : await api('/orders', { method: 'POST', body });
+            toast(lama ? 'Order diperbarui' : 'Order tersimpan: ' + r.no_nota, 'success');
+            location.href = 'cetak-struk.html?nota=' + encodeURIComponent(r.no_nota);
+        } catch (e) { toast(e.message, 'error'); btn.disabled = false; btn.textContent = label; }
+    });
+});
+</script>
+</body>
+</html>

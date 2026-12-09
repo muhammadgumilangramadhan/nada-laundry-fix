@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pengeluaran - Nada Laundry</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js"></script>
+</head>
+<body data-page="pengeluaran">
+<div class="app-container">
+    <aside class="sidebar"></aside>
+    <main class="main-content">
+        <header class="content-header"><h1>Catat Pengeluaran</h1></header>
+        <div class="order-layout">
+            <section class="form-card">
+                <h3>Tambah Pengeluaran Baru</h3>
+                <div class="input-group"><label>Keterangan / Barang</label>
+                    <input type="text" id="input-ket" placeholder="Contoh: Beli Deterjen Cair 5L"></div>
+                <div class="input-group"><label>Nominal Biaya (Rp)</label>
+                    <input type="number" id="input-biaya" min="1" placeholder="Contoh: 150000"></div>
+                <div class="input-group"><label>Tanggal</label>
+                    <input type="date" id="input-tgl-pengeluaran"></div>
+                <button type="button" class="btn-save" id="btnSimpan">Simpan Pengeluaran</button>
+            </section>
+            <section class="table-section">
+                <div class="toolbar"><h3>Riwayat Pengeluaran</h3><span class="muted" id="totalHariIni"></span></div>
+                <div class="table-container" style="max-height:70vh;overflow-y:auto">
+                    <table>
+                        <thead><tr><th>ID</th><th>Tanggal</th><th>Keterangan</th><th>Nominal</th><th>Pencatat</th><th>Aksi</th></tr></thead>
+                        <tbody id="tbody-pengeluaran"><tr><td colspan="6" class="empty">Memuat data...</td></tr></tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+    </main>
+</div>
+<script>
+App.ready.then(() => {
+    const { api, esc, rp, today, fmtTgl, toast } = App;
+    const $ = id => document.getElementById(id);
+    $('input-tgl-pengeluaran').value = today();
+
+    let data = [];
+    async function muat() {
+        const tb = $('tbody-pengeluaran');
+        try {
+            data = await api('/pengeluaran');
+            const t = today();
+            const hariIni = data.filter(r => r.tanggal === t).reduce((s, r) => s + r.nominal, 0);
+            $('totalHariIni').textContent = 'Hari ini: ' + rp(hariIni);
+            tb.innerHTML = data.length ? data.map(r => `<tr><td>${r.id}</td><td>${fmtTgl(r.tanggal)}</td>
+                <td>${esc(r.keterangan)}</td><td class="text-red">${rp(r.nominal)}</td><td>${esc(r.pencatat)}</td>
+                <td><div class="actions"><button class="btn-sm btn-blue" data-edit="${r.id}">Edit</button><button class="btn-sm btn-red" data-del="${r.id}">Hapus</button></div></td></tr>`).join('')
+                : '<tr><td colspan="6" class="empty">Belum ada pengeluaran.</td></tr>';
+        } catch (e) { tb.innerHTML = `<tr><td colspan="6" class="empty" style="color:#dc2626">${esc(e.message)}</td></tr>`; }
+    }
+    $('btnSimpan').addEventListener('click', async () => {
+        const ket = $('input-ket').value.trim(), nom = parseFloat($('input-biaya').value);
+        if (!ket) return toast('Isi keterangan pengeluaran!', 'error');
+        if (!(nom > 0)) return toast('Nominal harus lebih dari 0!', 'error');
+        const b = $('btnSimpan'); b.disabled = true;
+        try {
+            await api('/pengeluaran', { method: 'POST', body: { keterangan: ket, nominal: nom, tanggal: $('input-tgl-pengeluaran').value } });
+            toast('Pengeluaran tersimpan!', 'success');
+            $('input-ket').value = ''; $('input-biaya').value = '';
+            muat();
+        } catch (e) { toast(e.message, 'error'); }
+        b.disabled = false;
+    });
+    $('tbody-pengeluaran').addEventListener('click', async e => {
+        const ed = e.target.closest('[data-edit]'), del = e.target.closest('[data-del]');
+        try {
+            if (ed) {
+                const r = data.find(x => String(x.id) === ed.dataset.edit);
+                const v = await App.form('Edit Pengeluaran #' + r.id, [
+                    { name: 'keterangan', label: 'Keterangan', value: r.keterangan, required: true },
+                    { name: 'nominal', label: 'Nominal (Rp)', type: 'number', value: r.nominal, min: 1, required: true },
+                    { name: 'tanggal', label: 'Tanggal', type: 'date', value: r.tanggal, required: true }]);
+                if (v) { await api('/pengeluaran/' + r.id, { method: 'PUT', body: { ...v, nominal: parseFloat(v.nominal) } }); toast('Pengeluaran diperbarui', 'success'); muat(); }
+            } else if (del) {
+                const r = data.find(x => String(x.id) === del.dataset.del);
+                if (confirm(`Hapus pengeluaran "${r.keterangan}" (${rp(r.nominal)})?`)) { await api('/pengeluaran/' + r.id, { method: 'DELETE' }); toast('Pengeluaran dihapus', 'success'); muat(); }
+            }
+        } catch (err) { toast(err.message, 'error'); }
+    });
+    muat();
+});
+</script>
+</body>
+</html>

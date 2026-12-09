@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daftar Order - Nada Laundry</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js"></script>
+</head>
+<body data-page="daftar-order">
+<div class="app-container">
+    <aside class="sidebar"></aside>
+    <main class="main-content">
+        <header class="content-header"><h1>Daftar Order</h1></header>
+        <div class="toolbar">
+            <div class="filter-tabs" id="tabs" style="margin:0">
+                <button class="tab-btn active" data-s="">Semua</button>
+                <button class="tab-btn" data-s="Proses Cuci">Proses Cuci</button>
+                <button class="tab-btn" data-s="Selesai">Selesai</button>
+                <button class="tab-btn" data-s="Diambil">Diambil</button>
+                <button class="tab-btn" data-s="__belum">Belum Lunas</button>
+                <button class="tab-btn" data-s="Batal">Batal</button>
+            </div>
+            <input class="search" id="cari" placeholder="Cari nota / nama pelanggan...">
+        </div>
+        <section class="table-section">
+            <div class="table-container">
+                <table>
+                    <thead><tr><th>No. Nota</th><th>Pelanggan</th><th>Layanan</th><th>Total</th><th>Pembayaran</th><th>Status (Klik)</th><th>Aksi</th></tr></thead>
+                    <tbody id="tbody-orders"><tr><td colspan="7" class="empty">Memuat data...</td></tr></tbody>
+                </table>
+            </div>
+            <p class="helper-text">Alur status: Proses Cuci ➔ Selesai ➔ Diambil. Order salah input bisa di-Edit atau di-Batalkan (tercatat di log Owner).</p>
+        </section>
+    </main>
+</div>
+<script>
+App.ready.then(() => {
+    const { api, esc, rp, fmtTgl, toast, form } = App;
+    const tb = document.getElementById('tbody-orders');
+    const BADGE = { 'Proses Cuci': 'badge-warning', 'Selesai': 'badge-info', 'Diambil': 'badge-success', 'Batal': 'badge-secondary' };
+    const BAYAR = { 'Lunas': 'badge-success', 'DP': 'badge-warning', 'Belum Bayar': 'badge-danger', 'Batal': 'badge-secondary' };
+    const NEXT = { 'Proses Cuci': 'Selesai', 'Selesai': 'Diambil', 'Diambil': 'Proses Cuci' };
+    let semua = [], filter = '';
+
+    function render() {
+        const q = document.getElementById('cari').value.trim().toLowerCase();
+        const rows = semua.filter(o => {
+            const cocokFilter = !filter || (filter === '__belum' ? o.sisa > 0 : o.status === filter);
+            return cocokFilter && (!q || (o.no_nota + ' ' + o.nama_pelanggan).toLowerCase().includes(q));
+        });
+        tb.innerHTML = rows.length ? rows.map(o => {
+            const aktif = !['Diambil', 'Batal'].includes(o.status);
+            return `<tr class="${o.status === 'Batal' ? 'row-batal' : ''}">
+            <td><strong>${esc(o.no_nota)}</strong><br><small class="muted">${fmtTgl(o.tanggal_masuk)}</small></td>
+            <td>${esc(o.nama_pelanggan)}<br><small class="muted">${esc(o.wa_pelanggan)}</small></td>
+            <td>${esc(o.nama_layanan)} (${o.berat} ${esc(o.satuan || 'kg')})</td>
+            <td>${rp(o.total_bayar)}</td>
+            <td><span class="badge ${BAYAR[o.status_bayar]}">${o.status_bayar}</span>${o.sisa > 0 ? `<br><small class="text-red">Sisa ${rp(o.sisa)}</small>` : ''}</td>
+            <td><span class="badge ${o.status === 'Batal' ? '' : 'clickable'} ${BADGE[o.status] || 'badge-secondary'}" data-nota="${esc(o.no_nota)}" data-status="${esc(o.status)}" title="${esc(o.alasan_batal || '')}">${esc(o.status)}</span></td>
+            <td><div class="actions">
+                <a class="btn-sm btn-blue" href="cetak-struk.html?nota=${encodeURIComponent(o.no_nota)}">Struk</a>
+                ${o.sisa > 0 ? `<button class="btn-sm btn-green" data-bayar="${esc(o.no_nota)}">Bayar</button>` : ''}
+                ${aktif ? `<a class="btn-sm btn-orange" href="order-baru.html?edit=${encodeURIComponent(o.no_nota)}">Edit</a>
+                <button class="btn-sm btn-red" data-batal="${esc(o.no_nota)}">Batal</button>` : ''}</div></td></tr>`;
+        }).join('') : '<tr><td colspan="7" class="empty">Tidak ada order yang cocok.</td></tr>';
+    }
+    async function muat() {
+        try { semua = await api('/orders'); render(); }
+        catch (e) { tb.innerHTML = `<tr><td colspan="7" class="empty" style="color:#dc2626">${esc(e.message)}</td></tr>`; }
+    }
+    const cari = nota => semua.find(o => o.no_nota === nota);
+    const url = n => '/orders/' + encodeURIComponent(n);
+
+    tb.addEventListener('click', async e => {
+        try {
+            const st = e.target.closest('.badge[data-nota]'), by = e.target.closest('[data-bayar]'), bt = e.target.closest('[data-batal]');
+            if (st && st.dataset.status !== 'Batal') {
+                const next = NEXT[st.dataset.status] || 'Proses Cuci';
+                if (st.dataset.status === 'Diambil' && !confirm('Kembalikan order ini ke "Proses Cuci"?')) return;
+                try { await api(url(st.dataset.nota) + '/status', { method: 'PUT', body: { status: next } }); }
+                catch (err) {
+                    if (err.status !== 409 || !/lunas|sisa/i.test(err.message)) throw err;
+                    if (!confirm(`${err.message}\n\nOK = tetap tandai Diambil (tercatat di log)\nBatal = kembali, lalu klik tombol Bayar`)) return;
+                    await api(url(st.dataset.nota) + '/status', { method: 'PUT', body: { status: next, paksa: true } });
+                }
+                toast(`${st.dataset.nota} ➔ ${next}`, 'success'); muat();
+            } else if (by) {
+                const o = cari(by.dataset.bayar);
+                const v = await form(`Pembayaran ${o.no_nota} (sisa ${rp(o.sisa)})`, [
+                    { name: 'jumlah', label: 'Jumlah dibayar (Rp)', type: 'number', value: o.sisa, min: 1, required: true },
+                    { name: 'metode', label: 'Metode', type: 'select', options: ['Tunai', 'Transfer', 'QRIS'], value: 'Tunai' }], 'Catat Pembayaran');
+                if (!v) return;
+                const r = await api(url(o.no_nota) + '/bayar', { method: 'POST', body: { jumlah: parseFloat(v.jumlah), metode: v.metode } });
+                toast(r.message, 'success'); muat();
+            } else if (bt) {
+                const o = cari(bt.dataset.batal);
+                const v = await form(`Batalkan ${o.no_nota}?`, [{ name: 'alasan', label: o.dibayar > 0 ? `Alasan (uang ${rp(o.dibayar)} harus dikembalikan)` : 'Alasan pembatalan', required: true }], 'Batalkan Order');
+                if (!v) return;
+                const r = await api(url(o.no_nota) + '/batal', { method: 'POST', body: { alasan: v.alasan } });
+                toast(r.message, 'success'); muat();
+            }
+        } catch (err) { toast(err.message, 'error'); }
+    });
+    document.getElementById('tabs').addEventListener('click', e => {
+        const t = e.target.closest('.tab-btn'); if (!t) return;
+        document.querySelectorAll('#tabs .tab-btn').forEach(x => x.classList.remove('active'));
+        t.classList.add('active'); filter = t.dataset.s; render();
+    });
+    document.getElementById('cari').addEventListener('input', render);
+    muat();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Laporan Owner - Nada Laundry</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js"></script>
+</head>
+<body data-page="laporan-owner" data-owner="1">
+<div class="app-container">
+    <aside class="sidebar"></aside>
+    <main class="main-content">
+        <header class="content-header"><h1>Laporan Eksekutif Owner</h1></header>
+        <div class="progress-grid">
+            <div class="progress-card"><p>Pemasukan Bulan Ini</p><h4 id="kPemasukan">Rp 0</h4></div>
+            <div class="progress-card"><p>Pengeluaran Bulan Ini</p><h4 id="kPengeluaran">Rp 0</h4></div>
+            <div class="progress-card"><p>Laba Bersih Bulan Ini</p><h4 id="kLaba">Rp 0</h4></div>
+        </div>
+        <div class="order-layout">
+            <section class="form-card">
+                <h3>Tren Pemasukan 7 Hari Terakhir</h3>
+                <div class="chart-placeholder" id="grafik" style="height:220px"></div>
+                <p class="note-text">Data nyata dari akumulasi order per tanggal masuk.</p>
+            </section>
+            <section class="summary-card">
+                <h3>Parfum Paling Diminati</h3>
+                <div id="stat-parfum" style="margin-bottom:25px"></div>
+                <h3>Kehadiran Karyawan (Bulan Ini)</h3>
+                <div class="attendance-box" id="box-absensi"></div>
+            </section>
+        </div>
+        <section class="table-section" style="margin-top:25px">
+            <h3 style="margin-bottom:5px">🕵️ Log Aktivitas Sensitif</h3>
+            <p class="muted" style="margin-bottom:12px">Edit/batal order, edit/hapus pengeluaran, nota diambil belum lunas, dan restore data. Berguna untuk mengawasi kasir.</p>
+            <div class="table-container" style="max-height:320px;overflow-y:auto"><table>
+                <thead><tr><th>Waktu</th><th>Pengguna</th><th>Aksi</th><th>Detail</th></tr></thead>
+                <tbody id="tb-log"><tr><td colspan="4" class="empty">Memuat...</td></tr></tbody></table></div>
+        </section>
+    </main>
+</div>
+<script>
+App.ready.then(async () => {
+    const { api, esc, rp, toast } = App;
+    const HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+    const WARNA = ['#10b981', '#3b82f6', '#ec4899', '#f59e0b', '#8b5cf6', '#14b8a6'];
+    try {
+        const d = await api('/laporan/owner');
+        document.getElementById('kPemasukan').textContent = rp(d.pemasukan_bulan);
+        document.getElementById('kPengeluaran').textContent = rp(d.pengeluaran_bulan);
+        const laba = d.pemasukan_bulan - d.pengeluaran_bulan;
+        document.getElementById('kLaba').textContent = rp(laba);
+
+        const maks = Math.max(1, ...d.tren.map(t => t.total));
+        document.getElementById('grafik').innerHTML = d.tren.map((t, i) => {
+            const tinggi = t.total ? Math.max(4, t.total / maks * 100) : 1;
+            const hari = i === d.tren.length - 1 ? 'Hari Ini' : HARI[new Date(t.tanggal + 'T12:00:00').getDay()];
+            return `<div class="bar-container" style="width:13%">
+                <div style="font-size:.65rem;color:#64748b;margin-bottom:4px;text-align:center">${t.total ? rp(t.total).replace('Rp ', '') : '0'}</div>
+                <div class="bar" style="height:${tinggi}%" title="${t.jumlah} order"></div><span>${hari}</span></div>`;
+        }).join('');
+
+        const tot = d.parfum.reduce((s, p) => s + p.jumlah, 0) || 1;
+        document.getElementById('stat-parfum').innerHTML = d.parfum.length ? d.parfum.map((p, i) => {
+            const pct = Math.round(p.jumlah / tot * 100);
+            return `<div class="parfum-item"><div style="display:flex;justify-content:space-between;font-size:.9rem;margin-bottom:4px">
+                <span style="display:inline">${esc(p.nama === '-' ? 'Tanpa Parfum' : p.nama)}</span><strong>${p.jumlah} (${pct}%)</strong></div>
+                <div style="background:#e2e8f0;height:8px;border-radius:4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${WARNA[i % WARNA.length]}"></div></div></div>`;
+        }).join('') : '<p class="muted">Belum ada order.</p>';
+
+        document.getElementById('box-absensi').innerHTML = d.absensi.map(a => {
+            const c = a.persen >= 95 ? '#059669' : a.persen >= 85 ? '#d97706' : '#dc2626';
+            return `<p><strong>${esc(a.nama)} (${esc(a.shift)}):</strong> <span style="color:${c};font-weight:bold">${a.persen}% Hadir</span>
+                <span class="muted">· ${a.hadir} hari hadir${a.terlambat ? `, ${a.terlambat}x terlambat` : ''}${a.izin ? `, ${a.izin}x izin/sakit` : ''}</span></p>`;
+        }).join('') + `<p class="muted">Dihitung dari ${d.hari_kerja} hari kerja (Senin–Sabtu) sejak awal bulan.</p>`;
+    } catch (e) { toast(e.message, 'error'); }
+    try {
+        const log = await api('/log');
+        document.getElementById('tb-log').innerHTML = log.length ? log.map(x => `<tr><td>${App.fmtTgl(x.tanggal)} ${esc(x.waktu)}</td><td>${esc(x.pengguna)}</td>
+            <td><span class="badge badge-warning">${esc(x.aksi)}</span></td><td>${esc(x.detail)}</td></tr>`).join('')
+            : '<tr><td colspan="4" class="empty">Belum ada aktivitas sensitif.</td></tr>';
+    } catch (e) { toast(e.message, 'error'); }
+});
+</script>
+</body>
+</html>

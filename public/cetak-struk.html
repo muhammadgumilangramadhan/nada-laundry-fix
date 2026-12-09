@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cetak Struk - Nada Laundry</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js"></script>
+    <style>
+        .struk-container { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+        .struk-card { background: #fff; width: 340px; padding: 22px; border-radius: 8px; border: 1px solid #e5e7eb;
+            font-size: .92rem; color: #111; font-family: 'Courier New', monospace; }
+        .struk-card.k58 { width: 58mm; font-size: 11px; padding: 6px; }
+        .struk-card.k80 { width: 80mm; font-size: 12px; padding: 8px; }
+        .struk-header { text-align: center; border-bottom: 1px dashed #555; padding-bottom: 10px; margin-bottom: 10px; }
+        .struk-header h3 { margin: 0; font-size: 1.15em; }
+        .struk-header p { margin: 3px 0 0; font-size: .95em; }
+        .row { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; line-height: 1.35; }
+        .row span:last-child { text-align: right; white-space: nowrap; }
+        .garis { border-top: 1px dashed #555; margin: 8px 0; }
+        .tot { font-weight: bold; font-size: 1.08em; }
+        .lunas { text-align: center; font-weight: bold; border: 2px solid #059669; color: #059669; padding: 3px; margin-top: 8px; letter-spacing: 2px; }
+        .belum { text-align: center; font-weight: bold; border: 2px solid #dc2626; color: #dc2626; padding: 3px; margin-top: 8px; }
+        .struk-footer { text-align: center; margin-top: 10px; font-size: .95em; }
+        .panel { background: #fff; padding: 20px; border-radius: 8px; border: 1px solid #e5e7eb; display: flex; flex-direction: column; gap: 10px; min-width: 220px; }
+        .btn-cetak { background: #0d7688; color: #fff; border: none; padding: 12px 24px; border-radius: 6px; font-weight: bold; cursor: pointer; }
+        .panel select { padding: 9px; border: 1px solid #ccc; border-radius: 6px; }
+        @media print {
+            .sidebar, .panel, .content-header, #conn-banner, #toast-box { display: none !important; }
+            .app-container { display: block !important; width: auto; height: auto; overflow: visible; }
+            .main-content { padding: 0 !important; overflow: visible; }
+            body { display: block; height: auto; background: #fff; }
+            .struk-card { border: none; margin: 0; }
+            .struk-card:not(.k58):not(.k80) { width: 100%; }
+        }
+    </style>
+    <style id="page-style"></style>
+</head>
+<body data-page="order-baru">
+<div class="app-container">
+    <aside class="sidebar"></aside>
+    <main class="main-content">
+        <header class="content-header"><h1>Cetak Struk</h1></header>
+        <div class="struk-container">
+            <div class="struk-card" id="struk">
+                <div class="struk-header"><h3>NADA LAUNDRY</h3><p id="s-nota">Memuat...</p></div>
+                <div class="row"><span>Pelanggan</span><span id="s-nama">-</span></div>
+                <div class="row"><span>Kasir</span><span id="s-kasir">-</span></div>
+                <div class="row"><span>Masuk</span><span id="s-masuk">-</span></div>
+                <div class="row"><span>Estimasi</span><span id="s-selesai">-</span></div>
+                <div class="garis"></div>
+                <div id="s-items"></div>
+                <div class="row" id="r-parfum"><span>Parfum</span><span id="s-parfum">-</span></div>
+                <div class="row" id="r-diskon" style="display:none"><span>Diskon</span><span id="s-diskon">-</span></div>
+                <div class="garis"></div>
+                <div class="row tot"><span>TOTAL</span><span id="s-total">Rp 0</span></div>
+                <div class="row"><span>Dibayar</span><span id="s-dibayar">Rp 0</span></div>
+                <div class="row" id="r-sisa"><span>Sisa</span><span id="s-sisa">Rp 0</span></div>
+                <div id="s-stempel"></div>
+                <div class="row" style="margin-top:8px"><span>Catatan</span><span id="s-catatan">-</span></div>
+                <div class="struk-footer">Terima kasih<br>Simpan struk ini untuk pengambilan</div>
+            </div>
+            <div class="panel">
+                <label><strong>Ukuran kertas</strong></label>
+                <select id="kertas">
+                    <option value="k58">Thermal 58 mm</option>
+                    <option value="k80">Thermal 80 mm</option>
+                    <option value="a4">Layar / A4</option>
+                </select>
+                <button class="btn-cetak" onclick="window.print()">🖨️ Cetak Struk</button>
+                <a class="btn-sm" href="order-baru.html">+ Order Baru</a>
+                <a class="btn-sm" href="daftar-order.html">Daftar Order</a>
+                <p class="muted">Di dialog cetak, matikan "Headers and footers" dan pilih printer thermal Anda.</p>
+            </div>
+        </div>
+    </main>
+</div>
+<script>
+App.ready.then(async () => {
+    const { api, esc, rp, fmtTgl, toast } = App;
+    const $ = id => document.getElementById(id);
+    const kertas = localStorage.getItem('kertas') || 'a4';
+    function setKertas(k) {
+        $('kertas').value = k; localStorage.setItem('kertas', k);
+        $('struk').className = 'struk-card ' + (k === 'a4' ? '' : k);
+        $('page-style').textContent = k === 'k58' ? '@page{size:58mm auto;margin:1mm}' : k === 'k80' ? '@page{size:80mm auto;margin:1mm}' : '@page{margin:10mm}';
+    }
+    $('kertas').addEventListener('change', e => setKertas(e.target.value));
+    setKertas(kertas);
+
+    try {
+        const nota = new URLSearchParams(location.search).get('nota');
+        let o;
+        if (nota) o = await api('/orders/' + encodeURIComponent(nota));
+        else { const l = await api('/orders'); o = l[0] && await api('/orders/' + encodeURIComponent(l[0].no_nota)); }
+        if (!o) { $('s-nota').textContent = 'Belum ada order'; return; }
+        $('s-nota').textContent = o.no_nota;
+        $('s-nama').textContent = o.nama_pelanggan;
+        $('s-kasir').textContent = o.kasir || '-';
+        $('s-masuk').textContent = fmtTgl(o.tanggal_masuk);
+        $('s-selesai').textContent = fmtTgl(o.estimasi_selesai);
+        $('s-items').innerHTML = o.items.map(i => `<div class="row"><span>${esc(i.nama_layanan)}</span><span></span></div>
+            <div class="row"><span>&nbsp;&nbsp;${i.jumlah} ${esc(i.satuan)} x ${rp(i.harga_snapshot)}</span><span>${rp(i.subtotal)}</span></div>`).join('');
+        if (o.parfum && o.parfum !== '-') $('s-parfum').textContent = o.parfum + (o.biaya_parfum_snapshot ? ` +${rp(o.biaya_parfum_snapshot)}` : '');
+        else $('r-parfum').style.display = 'none';
+        if (o.diskon_persen > 0) { $('r-diskon').style.display = 'flex'; $('s-diskon').textContent = o.diskon_persen + '%'; }
+        $('s-total').textContent = rp(o.total_bayar);
+        $('s-dibayar').textContent = rp(o.dibayar);
+        $('s-sisa').textContent = rp(o.sisa);
+        $('s-stempel').innerHTML = o.status === 'Batal' ? '<div class="belum">DIBATALKAN</div>'
+            : o.sisa > 0 ? '<div class="belum">BELUM LUNAS</div>' : '<div class="lunas">LUNAS</div>';
+        if (o.sisa <= 0) $('r-sisa').style.display = 'none';
+        $('s-catatan').textContent = o.catatan || '-';
+    } catch (e) { $('s-nota').textContent = 'Gagal memuat'; toast(e.message, 'error'); }
+});
+</script>
+</body>
+</html>

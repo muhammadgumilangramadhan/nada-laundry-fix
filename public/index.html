@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login Kasir - Nada Laundry</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js"></script>
+</head>
+<body data-page="login">
+    <div class="login-wrap">
+        <div class="login-card">
+            <h2>Nada Laundry</h2>
+            <p class="sub">Sistem Manajemen Kasir</p>
+            <div class="input-group">
+                <label>Pilih Karyawan</label>
+                <select id="select-karyawan"><option value="">Memuat karyawan...</option></select>
+            </div>
+            <div class="input-group">
+                <label>PIN Keamanan</label>
+                <input type="password" id="input-pin" placeholder="Masukkan PIN" autocomplete="off">
+            </div>
+            <button class="btn-login" id="btn-login">MASUK (LOGIN)</button>
+            <p class="login-note">Absen masuk otomatis tercatat saat login.</p>
+        </div>
+    </div>
+    <script>
+    (async () => {
+        const { api, toast, esc } = App;
+        // Sesi lama dibersihkan saat kembali ke halaman login
+        ['token', 'kasirAktif', 'waktuMasuk', 'kasir_id'].forEach(k => localStorage.removeItem(k));
+        sessionStorage.clear();
+        if (new URLSearchParams(location.search).get('expired')) toast('Sesi berakhir, silakan login kembali.', 'error');
+
+        const sel = document.getElementById('select-karyawan');
+        try {
+            const list = await api('/karyawan/public');
+            sel.innerHTML = list.map(k => `<option value="${k.id}">${esc(k.nama)} (${esc(k.shift)})</option>`).join('')
+                || '<option value="">Belum ada karyawan</option>';
+        } catch (e) { sel.innerHTML = '<option value="">Server tidak terhubung</option>'; toast(e.message, 'error'); }
+
+        const btn = document.getElementById('btn-login'), pin = document.getElementById('input-pin');
+        async function login() {
+            if (!sel.value) return toast('Pilih karyawan dulu!', 'error');
+            if (!pin.value) return toast('Masukkan PIN Anda!', 'error');
+            btn.disabled = true;
+            try {
+                const d = await api('/login', { method: 'POST', body: { id: sel.value, pin: pin.value } });
+                localStorage.setItem('token', d.token);
+                localStorage.setItem('kasirAktif', d.nama);
+                localStorage.setItem('waktuMasuk', d.jam_masuk || '-');
+                localStorage.setItem('kasir_id', d.id);
+                location.href = 'dashboard.html';
+            } catch (e) { toast(e.message, 'error'); pin.value = ''; pin.focus(); btn.disabled = false; }
+        }
+        btn.addEventListener('click', login);
+        pin.addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+    })();
+    </script>
+</body>
+</html>

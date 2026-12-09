@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tutup Kas - Nada Laundry</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js"></script>
+</head>
+<body data-page="tutup-kas">
+<div class="app-container">
+    <aside class="sidebar"></aside>
+    <main class="main-content">
+        <header class="content-header"><h1>Tutup Kas Harian</h1></header>
+        <div class="order-layout">
+            <section class="form-card">
+                <h3>Rekapitulasi Keuangan Hari Ini</h3>
+                <div class="cash-summary-row"><span>Uang Tunai Diterima Hari Ini</span><strong class="text-green" id="kas-pemasukan">Rp 0</strong></div>
+                <div class="cash-summary-row"><span>Transfer / QRIS (tidak masuk laci)</span><strong class="text-blue" id="kas-nontunai">Rp 0</strong></div>
+                <div class="cash-summary-row"><span>Total Pengeluaran Toko</span><strong class="text-red" id="kas-pengeluaran">Rp 0</strong></div>
+                <div class="cash-expected"><span><strong>Uang Seharusnya di Laci:</strong></span><h3 style="margin:0" id="kas-seharusnya">Rp 0</h3></div>
+
+                <div id="bagian-input">
+                    <div class="input-group" style="margin-top:25px">
+                        <label>Uang Fisik Aktual di Laci (Rp)</label>
+                        <input type="number" id="input-fisik" min="0" placeholder="Hitung uang fisik lalu ketik di sini">
+                    </div>
+                    <div class="selisih-box" id="box-selisih" style="display:none"><span><strong>Selisih Kas:</strong></span><strong id="txt-selisih">Rp 0</strong></div>
+                    <button type="button" class="btn-save" style="margin-top:10px" id="btnKunci">Kunci & Tutup Kas</button>
+                </div>
+                <div class="selisih-box" id="sudah-tutup" style="display:none;background:#d1fae5;border-color:#34d399;color:#065f46;margin-top:20px"></div>
+            </section>
+            <section class="summary-card">
+                <h3>Petunjuk Kasir</h3>
+                <p style="color:#4b5563;line-height:1.5;font-size:.95rem">
+                    1. Hitung seluruh uang kertas dan koin di laci. Hanya pembayaran <strong>tunai</strong> (DP, pelunasan, dikurangi refund & pengeluaran) yang dihitung; transfer/QRIS tidak.<br><br>
+                    2. Masukkan nominalnya ke kolom <em>Uang Fisik Aktual</em>.<br><br>
+                    3. Jika selisih Rp 0 (hijau), catatan keuangan hari ini <strong>sempurna!</strong><br><br>
+                    4. Klik <strong>Kunci & Tutup Kas</strong> sebelum mematikan komputer. Kas hanya bisa ditutup sekali per hari.
+                </p>
+            </section>
+        </div>
+        <section class="table-section" style="margin-top:25px">
+            <h3 style="margin-bottom:15px">Riwayat Tutup Kas</h3>
+            <div class="table-container"><table>
+                <thead><tr><th>Tanggal</th><th>Pemasukan</th><th>Pengeluaran</th><th>Seharusnya</th><th>Fisik</th><th>Selisih</th><th>Kasir</th><th>Jam</th></tr></thead>
+                <tbody id="tbody-riwayat"></tbody></table></div>
+        </section>
+    </main>
+</div>
+<script>
+App.ready.then(async () => {
+    const { api, esc, rp, fmtTgl, toast } = App;
+    const $ = id => document.getElementById(id);
+    let rekap = { pemasukan: 0, pengeluaran: 0, seharusnya: 0 };
+    const fmtSel = s => s === 0 ? 'Rp 0 (Sempurna! 🎉)' : s > 0 ? `+${rp(s)} (Lebih)` : `-${rp(Math.abs(s))} (Kurang)`;
+
+    async function muat() {
+        try {
+            rekap = await api('/tutup-kas/rekap');
+            $('kas-pemasukan').textContent = rp(rekap.pemasukan);
+            $('kas-pengeluaran').textContent = rp(rekap.pengeluaran);
+            $('kas-nontunai').textContent = rp(rekap.non_tunai);
+            $('kas-seharusnya').textContent = rp(rekap.seharusnya);
+            if (rekap.sudah_ditutup) {
+                const p = rekap.penutupan;
+                $('bagian-input').style.display = 'none';
+                const st = $('sudah-tutup'); st.style.display = 'block';
+                st.innerHTML = `🔒 <strong>Kas hari ini sudah ditutup</strong> oleh ${esc(p.kasir)} pukul ${esc(p.waktu_tutup)}.<br>Uang fisik ${rp(p.uang_fisik)} — selisih: ${fmtSel(p.selisih)}`;
+            }
+            const h = await api('/tutup-kas');
+            $('tbody-riwayat').innerHTML = h.length ? h.map(r => `<tr><td>${fmtTgl(r.tanggal)}</td><td>${rp(r.total_pemasukan)}</td><td>${rp(r.total_pengeluaran)}</td>
+                <td>${rp(r.uang_seharusnya)}</td><td>${rp(r.uang_fisik)}</td>
+                <td class="${r.selisih === 0 ? 'text-green' : 'text-red'}"><strong>${r.selisih > 0 ? '+' : ''}${rp(r.selisih)}</strong></td>
+                <td>${esc(r.kasir)}</td><td>${esc(r.waktu_tutup)}</td></tr>`).join('')
+                : '<tr><td colspan="8" class="empty">Belum ada riwayat tutup kas.</td></tr>';
+        } catch (e) { toast(e.message, 'error'); }
+    }
+
+    $('input-fisik').addEventListener('input', () => {
+        const box = $('box-selisih');
+        if ($('input-fisik').value === '') { box.style.display = 'none'; return; }
+        const s = (parseFloat($('input-fisik').value) || 0) - rekap.seharusnya;
+        box.style.display = 'flex';
+        const [bg, bd, fg] = s === 0 ? ['#d1fae5', '#34d399', '#065f46'] : s > 0 ? ['#eff6ff', '#93c5fd', '#1e40af'] : ['#fee2e2', '#fca5a5', '#991b1b'];
+        Object.assign(box.style, { background: bg, borderColor: bd, color: fg });
+        $('txt-selisih').textContent = fmtSel(s);
+    });
+
+    $('btnKunci').addEventListener('click', async () => {
+        if ($('input-fisik').value === '') return toast('Masukkan nominal uang fisik aktual terlebih dahulu!', 'error');
+        const fisik = parseFloat($('input-fisik').value);
+        if (!confirm(`Kunci tutup kas hari ini dengan uang fisik ${rp(fisik)}?\nTindakan ini tidak bisa dibatalkan.`)) return;
+        $('btnKunci').disabled = true;
+        try {
+            await api('/tutup-kas', { method: 'POST', body: { uang_fisik: fisik } });
+            toast('Tutup kas berhasil dikunci!', 'success');
+            muat();
+        } catch (e) { toast(e.message, 'error'); $('btnKunci').disabled = false; muat(); }
+    });
+    muat();
+});
+</script>
+</body>
+</html>

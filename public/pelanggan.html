@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pelanggan - Nada Laundry</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js"></script>
+</head>
+<body data-page="pelanggan">
+<div class="app-container">
+    <aside class="sidebar"></aside>
+    <main class="main-content">
+        <header class="content-header"><h1>Database Pelanggan</h1></header>
+        <section class="table-section">
+            <div class="toolbar">
+                <h3>Daftar Member & Pelanggan Aktif</h3>
+                <div style="display:flex;gap:10px">
+                    <input class="search" id="cari" placeholder="Cari nama / nomor WA...">
+                    <button class="btn-sm btn-green" id="btnTambah">+ Tambah Pelanggan</button>
+                </div>
+            </div>
+            <div class="table-container">
+                <table>
+                    <thead><tr><th>ID</th><th>Nama Pelanggan</th><th>No. Telepon / WA</th><th>Total Order</th><th>Bergabung</th><th>Aksi</th></tr></thead>
+                    <tbody id="tbody-pelanggan"><tr><td colspan="6" class="empty">Memuat data...</td></tr></tbody>
+                </table>
+            </div>
+            <p class="helper-text">Klik "Edit" untuk mengubah nama atau memperbarui nomor WhatsApp pelanggan.</p>
+        </section>
+    </main>
+</div>
+<script>
+App.ready.then(() => {
+    const { api, esc, fmtTgl, toast, form } = App;
+    const tb = document.getElementById('tbody-pelanggan');
+    let data = [];
+
+    function render() {
+        const q = document.getElementById('cari').value.trim().toLowerCase();
+        const rows = data.filter(p => !q || (p.nama + ' ' + p.wa + ' ' + p.id).toLowerCase().includes(q));
+        tb.innerHTML = rows.length ? rows.map(p => `<tr>
+            <td class="text-bold">${esc(p.id)}</td><td>${esc(p.nama)}</td><td>${esc(p.wa || '-')}</td>
+            <td><span class="badge badge-success">${p.total_order}x Order</span></td>
+            <td>${esc(fmtTgl(p.bergabung))}</td>
+            <td><button class="btn-sm btn-blue" data-edit="${esc(p.id)}">✏️ Edit</button></td></tr>`).join('')
+            : '<tr><td colspan="6" class="empty">Belum ada data pelanggan.</td></tr>';
+    }
+    async function muat() {
+        try { data = await api('/pelanggan'); render(); }
+        catch (e) { tb.innerHTML = `<tr><td colspan="6" class="empty" style="color:#dc2626">${esc(e.message)}</td></tr>`; }
+    }
+
+    document.getElementById('btnTambah').addEventListener('click', async () => {
+        const v = await form('Tambah Pelanggan', [
+            { name: 'nama', label: 'Nama Pelanggan', required: true },
+            { name: 'wa', label: 'Nomor WhatsApp', type: 'tel', value: '08', required: true }]);
+        if (!v) return;
+        try { await api('/pelanggan', { method: 'POST', body: v }); toast('Pelanggan berhasil ditambahkan!', 'success'); muat(); }
+        catch (e) { toast(e.message, 'error'); }
+    });
+    tb.addEventListener('click', async e => {
+        const b = e.target.closest('[data-edit]'); if (!b) return;
+        const p = data.find(x => x.id === b.dataset.edit); if (!p) return;
+        const v = await form('Edit Pelanggan ' + p.id, [
+            { name: 'nama', label: 'Nama Pelanggan', value: p.nama, required: true },
+            { name: 'wa', label: 'Nomor WhatsApp', type: 'tel', value: p.wa === '-' ? '' : p.wa }]);
+        if (!v) return;
+        try { await api('/pelanggan/' + encodeURIComponent(p.id), { method: 'PUT', body: v }); toast('Data pelanggan diperbarui!', 'success'); muat(); }
+        catch (err) { toast(err.message, 'error'); }
+    });
+    document.getElementById('cari').addEventListener('input', render);
+    muat();
+});
+</script>
+</body>
+</html>
